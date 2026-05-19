@@ -23,6 +23,7 @@ router.post('/schedule', isTPOOrAdmin, crtController.createSchedule);
 router.get('/schedule', crtController.getSchedules);
 router.get('/schedule/faculty', crtController.getFacultySchedules);
 router.get('/schedule/:id', crtController.getScheduleAnalytics);
+router.delete('/schedule/:id', isTPOOrAdmin, crtController.deleteSchedule);
 router.get('/schedule/:id/students', authorize(ROLES.ADMIN, ROLES.TPO, ROLES.STAFF), crtController.getScheduleStudents);
 router.get('/schedule/:id/attendance', crtController.getAttendanceBySlot);
 

@@ -171,7 +171,17 @@ export class StudentService {
       })
     ]);
 
-    // For branch placement data, we need more granular counts
+    // For branch placement data, we need more granular counts.
+    // NOTE: Prisma groupBy does NOT support relation filters (e.g. placement_records: { some: {} }).
+    // So we first fetch placed student profile IDs from PlacementRecord, then filter by scalar ID.
+    const placedProfileRecords = await prisma.placementRecord.findMany({
+      select: { student_id: true },
+      distinct: ['student_id']
+    });
+    const placedProfileIds = placedProfileRecords
+      .map(r => r.student_id)
+      .filter((id): id is string => id !== null);
+
     const branchPlacedStats = await prisma.studentProfile.groupBy({
       by: ['branch'],
       where: {
@@ -179,7 +189,7 @@ export class StudentService {
         batch: batch,
         OR: [
           { status: 'Placed' },
-          { placement_records: { some: {} } }
+          { id: { in: placedProfileIds } }
         ]
       },
       _count: { _all: true }

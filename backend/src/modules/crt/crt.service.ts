@@ -288,6 +288,16 @@ export class CRTService {
     };
   }
 
+  async deleteSchedule(scheduleId: string) {
+    const schedule = await prisma.cRTSchedule.findUnique({ where: { id: scheduleId } });
+    if (!schedule) throw new Error("Schedule not found");
+
+    return await prisma.cRTSchedule.update({
+      where: { id: scheduleId },
+      data: { is_deleted: true }
+    });
+  }
+
   async getFacultySchedules(userId: string, page: number = 1, limit: number = 10) {
     const skip = (page - 1) * limit;
     const facultyProfile = await prisma.facultyProfile.findUnique({

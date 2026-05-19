@@ -401,9 +401,24 @@ const PlacementProvider = ({ children })=>{
             if (role === 'ADMIN' || role === 'TPO' || role === 'STAFF') {
                 // --- ADMIN / STAFF / TPO VIEW ---
                 const [studentsRes, placementsRes, applicationsRes, crtRes, schedulesRes, statsRes] = await Promise.all([
-                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/students'),
-                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/placements'),
-                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/applications'),
+                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/students').catch(()=>({
+                            data: {
+                                data: [],
+                                meta: null
+                            }
+                        })),
+                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/placements').catch(()=>({
+                            data: {
+                                placements: [],
+                                meta: null
+                            }
+                        })),
+                    __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/applications').catch(()=>({
+                            data: {
+                                applications: [],
+                                meta: null
+                            }
+                        })),
                     __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/crt/batch').catch(()=>({
                             data: []
                         })),
@@ -423,7 +438,8 @@ const PlacementProvider = ({ children })=>{
                 // We'll fetch announcements if not already fetched
                 try {
                     const announcementsRes = await __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["default"].get('/announcements');
-                    setAnnouncements(announcementsRes?.data || []);
+                    const annData = announcementsRes?.data?.announcements || announcementsRes?.data || [];
+                    setAnnouncements(Array.isArray(annData) ? annData : []);
                 } catch  {
                 // Fallback
                 }
@@ -440,16 +456,17 @@ const PlacementProvider = ({ children })=>{
                 const placedStudentCompanies = {};
                 const mappedPlacements = (Array.isArray(rawPlacements) ? rawPlacements : []).map((p)=>{
                     const studentId = p.user_id || p.student_id;
+                    const companyName = p.company_name;
                     if (!placedStudentCompanies[studentId]) {
                         placedStudentCompanies[studentId] = [];
                     }
-                    if (!placedStudentCompanies[studentId].includes(p.company_name)) {
-                        placedStudentCompanies[studentId].push(p.company_name);
+                    if (!placedStudentCompanies[studentId].includes(companyName)) {
+                        placedStudentCompanies[studentId].push(companyName);
                     }
                     return {
                         id: p.id,
                         studentId: studentId,
-                        company_name: p.company_name,
+                        company_name: companyName,
                         package: p.package,
                         year: p.year,
                         branch: p.branch,
@@ -463,22 +480,25 @@ const PlacementProvider = ({ children })=>{
                 // Sync Applications with Placements
                 const placementSyncApps = [];
                 (Array.isArray(rawPlacements) ? rawPlacements : []).forEach((p)=>{
-                    const hasApp = (Array.isArray(rawApplications) ? rawApplications : []).some((app)=>app.student_id === p.student_id && (app.announcement?.company_name === p.company_name || app.company_name === p.company_name));
+                    const hasApp = (Array.isArray(rawApplications) ? rawApplications : []).some((app)=>{
+                        const appAnnouncement = app.announcement;
+                        return app.student_id === p.student_id && (appAnnouncement?.company_name === p.company_name || app.company_name === p.company_name);
+                    });
                     if (!hasApp) {
                         const student = (Array.isArray(rawStudents) ? rawStudents : []).find((s)=>s.id === p.user_id || s.profileId === p.student_id || s.id === p.student_id);
                         const studentBranch = student?.branch || p.branch || "Unknown";
                         placementSyncApps.push({
                             id: `sync-${p.id}`,
                             student_id: p.student_id,
-                            company_name: p.company_name,
-                            branch: studentBranch,
-                            status: 'PLACED',
+                            announcement_id: "sync",
+                            status: "PLACED",
                             applied_at: p.placed_at || p.created_at || new Date().toISOString(),
+                            updated_at: new Date().toISOString(),
+                            is_deleted: false,
                             announcement: {
                                 company_name: p.company_name,
                                 job_role: 'Placed'
-                            },
-                            isSync: true
+                            }
                         });
                     }
                 });
@@ -491,9 +511,11 @@ const PlacementProvider = ({ children })=>{
                 const shortlistMap = {};
                 if (syncedApplications.length > 0) {
                     syncedApplications.forEach((app)=>{
-                        if (app.status === 'SHORTLISTED') {
-                            const sid = app.student_id;
-                            const company = app.announcement?.company_name || app.announcement?.company || 'Unknown';
+                        const appObj = app;
+                        if (appObj.status === 'SHORTLISTED') {
+                            const sid = appObj.student_id;
+                            const ann = appObj.announcement;
+                            const company = ann?.company_name || ann?.company || 'Unknown';
                             shortlistMap[sid] = shortlistMap[sid] || {};
                             shortlistMap[sid][company] = (shortlistMap[sid][company] || 0) + 1;
                         }
@@ -501,22 +523,24 @@ const PlacementProvider = ({ children })=>{
                 }
                 // Map Students
                 const mappedStudents = (Array.isArray(rawStudents) ? rawStudents : []).map((s)=>{
-                    const shortlistObj = shortlistMap[s.id] || shortlistMap[s.profileId] || {};
+                    const idStr = s.id;
+                    const profileIdStr = s.profileId;
+                    const shortlistObj = shortlistMap[idStr] || shortlistMap[profileIdStr] || {};
                     const shortlistCounts = Object.keys(shortlistObj).map((company)=>({
                             company,
                             count: shortlistObj[company]
                         }));
                     return {
-                        id: s.id,
-                        profileId: s.profileId,
+                        id: idStr,
+                        profileId: profileIdStr,
                         name: s.name,
                         email: s.email,
                         branch: s.branch,
-                        year: s.year.toString(),
+                        year: s.year ? s.year.toString() : "0",
                         batch: s.batch,
                         cgpa: s.cgpa || 0,
-                        status: placedStudentCompanies[s.id]?.length > 0 || placedStudentCompanies[s.profileId]?.length > 0 ? "Placed" : "Unplaced",
-                        placedCompanies: placedStudentCompanies[s.id] || placedStudentCompanies[s.profileId] || [],
+                        status: placedStudentCompanies[idStr]?.length > 0 || placedStudentCompanies[profileIdStr]?.length > 0 ? "Placed" : "Unplaced",
+                        placedCompanies: placedStudentCompanies[idStr] || placedStudentCompanies[profileIdStr] || [],
                         rollNumber: s.rollNo,
                         skills: [],
                         certifications: [],
@@ -547,7 +571,8 @@ const PlacementProvider = ({ children })=>{
                 setCrtSchedules(schedulesRes?.data?.schedules || []);
                 const appsData = myAppsRes?.data?.applications || myAppsRes?.data || [];
                 setApplications(Array.isArray(appsData) ? appsData : []);
-                setAnnouncements(Array.isArray(announcementsRes?.data) ? announcementsRes.data : []);
+                const annData = announcementsRes?.data?.announcements || announcementsRes?.data || [];
+                setAnnouncements(Array.isArray(annData) ? annData : []);
                 // Clear restricted data
                 setStudents([]);
                 setPlacements([]);
@@ -605,7 +630,8 @@ const PlacementProvider = ({ children })=>{
                     ...filters
                 }
             });
-            const { students: rawStudents, meta } = res.data;
+            const { meta } = res.data;
+            const rawStudents = res.data.data || res.data.students || [];
             // Re-use logic for mapping students (ideally this should be a helper)
             const mapped = rawStudents.map((s)=>({
                     id: s.id,
@@ -613,7 +639,7 @@ const PlacementProvider = ({ children })=>{
                     name: s.name,
                     email: s.email,
                     branch: s.branch,
-                    year: s.year.toString(),
+                    year: s.year ? s.year.toString() : "0",
                     batch: s.batch,
                     cgpa: s.cgpa || 0,
                     status: s.status,
@@ -767,7 +793,7 @@ const PlacementProvider = ({ children })=>{
         children: children
     }, void 0, false, {
         fileName: "[project]/src/contexts/PlacementContext.tsx",
-        lineNumber: 449,
+        lineNumber: 458,
         columnNumber: 9
     }, ("TURBOPACK compile-time value", void 0));
 };
